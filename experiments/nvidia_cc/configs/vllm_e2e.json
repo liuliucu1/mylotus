@@ -1,0 +1,12 @@
+{
+  "backend": "vllm_openai_streaming",
+  "attention_backend": "paged_attention",
+  "enforce_eager": true,
+  "gpu_memory_utilization": 0.8,
+  "warmup_requests": 5,
+  "measured_requests": 20,
+  "max_tokens": 128,
+  "nvml_interval_ms": 10.0,
+  "early_eos": false,
+  "temperature": 0.0
+}

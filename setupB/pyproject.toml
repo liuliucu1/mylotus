@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling>=1.20"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lotus-distri-vllm-plugin"
+version = "0.1.0"
+description = "Register setupB LOTUS vLLM models in PP/TP worker processes"
+dependencies = []
+
+[project.entry-points."vllm.general_plugins"]
+lotus_distri = "lotus_distri_plugin:init_vllm_plugin"
+
+[tool.hatch.build.targets.wheel]
+only-include = [
+    "lotus_distri_plugin.py", "lotus_req_context.py", "lotus_tp_boundary.py",
+    "qwen3_lotus_vllm.py", "llama3_lotus_vllm.py", "column_slice_linear.py",
+    "remote_tee.py", "tensor_rpc.py", "shm_transport.py", "trusted_export.py",
+]

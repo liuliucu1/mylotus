@@ -1,0 +1,9 @@
+{
+  "model_name": "Qwen/Qwen3-32B",
+  "contexts": [4096, 8192, 16384],
+  "dtype": "fp16",
+  "warmup_requests": 5,
+  "timing_repetitions": 20,
+  "memory_repetitions": 3,
+  "decode_steps": 128
+}

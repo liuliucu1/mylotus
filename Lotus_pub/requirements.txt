@@ -1,0 +1,12 @@
+# LOTUS – Core Dependencies
+torch>=2.1.0
+transformers>=4.40.0
+tokenizers>=0.15.0
+datasets>=2.16.0
+accelerate>=0.25.0
+
+# Lossless Evaluation
+lm-eval>=0.4.0
+
+# vLLM Plugin (optional – install via `pip install -e lotus_vllm/`)
+# vllm>=0.11.0

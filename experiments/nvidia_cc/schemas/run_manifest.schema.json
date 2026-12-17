@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lotus.example/schemas/nvidia_cc/run_manifest-1.1.0.json",
+  "title": "LOTUS NVIDIA CC run manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "run_id", "configuration", "command",
+    "hostname_alias", "start_timestamp_utc", "end_timestamp_utc",
+    "exit_status", "code_git_commit", "code_git_dirty", "input_hash",
+    "model_hash", "environment", "closure_passed", "deviations", "artifacts"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.1.0"},
+    "run_id": {"type": "string", "minLength": 1},
+    "configuration": {"type": "string", "minLength": 1},
+    "command": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "hostname_alias": {"type": "string", "minLength": 1},
+    "start_timestamp_utc": {"type": "string", "minLength": 1},
+    "end_timestamp_utc": {"type": ["string", "null"]},
+    "exit_status": {"type": ["integer", "null"]},
+    "code_git_commit": {"type": "string", "minLength": 1},
+    "code_git_dirty": {"type": "boolean"},
+    "input_hash": {"type": "string", "minLength": 1},
+    "model_hash": {"type": "string", "minLength": 1},
+    "environment": {"type": "object"},
+    "closure_passed": {"type": ["boolean", "null"]},
+    "deviations": {"type": "array", "items": {"type": "string"}},
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "byte_count", "record_count", "artifact_uri"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "byte_count": {"type": "integer", "minimum": 0},
+          "record_count": {"type": ["integer", "null"], "minimum": 0},
+          "artifact_uri": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

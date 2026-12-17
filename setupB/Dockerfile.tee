@@ -1,0 +1,36 @@
+# TEE Server — CPU-only, runs embedding + layer0 + RMSNorm + LM head
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# System deps
+RUN apt-get update && apt-get install -y --no-install-recommends git && \
+    rm -rf /var/lib/apt/lists/*
+
+# Python deps (CPU-only PyTorch)
+RUN pip install --no-cache-dir \
+    torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir \
+    "transformers==4.57.6" "accelerate>=0.25.0" modelscope
+
+# Install LOTUS
+COPY Lotus_pub /app/Lotus_pub
+RUN pip install --no-cache-dir -e /app/Lotus_pub
+
+# Copy server code
+COPY setupB/tee_server.py setupB/tensor_rpc.py setupB/shm_transport.py setupB/trusted_export.py /app/
+
+# Default env
+ENV MODEL_PATH=/models/Qwen3-0.6B
+ENV HOST=0.0.0.0
+ENV PORT=50051
+ENV EXPORT_DIR=/export/worker
+
+EXPOSE 50051
+
+CMD python tee_server.py \
+    --model_path "$MODEL_PATH" \
+    --host "$HOST" \
+    --port "$PORT" \
+    --tee_device cpu \
+    --export_dir "$EXPORT_DIR"

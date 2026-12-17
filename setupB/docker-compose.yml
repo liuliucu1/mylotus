@@ -1,0 +1,101 @@
+services:
+  # TEE Server (CPU-only) — runs on TDX/SGX machine
+  tee-server:
+    build:
+      context: ..
+      dockerfile: setupB/Dockerfile.tee
+    container_name: lotus-tee
+    ports:
+      - "50051:50051"
+    volumes:
+      - ${MODEL_PATH:-~/.cache/modelscope/hub/models/Qwen/Qwen3-0.6B}:/models/Qwen3-0.6B:ro
+      - worker-export:/export
+    environment:
+      - MODEL_PATH=/models/Qwen3-0.6B
+      - PORT=50051
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 2).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 360
+    restart: "no"
+
+  # GPU Worker (setupB mode) — HuggingFace attention + TEE RPC
+  gpu-worker:
+    build:
+      context: ..
+      dockerfile: setupB/Dockerfile.gpu
+    container_name: lotus-gpu
+    ports:
+      - "8000:8000"
+    volumes:
+      - worker-export:/export:ro
+    environment:
+      - MODEL_PATH=/export/worker
+      - TEE_HOST=tee-server
+      - TEE_PORT=50051
+      - GPU_DEVICE=cuda:0
+      - HTTP_PORT=8000
+    depends_on:
+      tee-server:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # vLLM mode (alternative to gpu-worker) — vLLM engine + TEE RPC
+  # Usage:
+  #   Single GPU:  docker compose --profile vllm up tee-server vllm-lotus
+  #   Multi-GPU:   PP_SIZE=2 docker compose --profile vllm up tee-server vllm-lotus
+  #   70B 4×GPU:   PP_SIZE=4 MODEL_PATH=/models/llama3-70b docker compose --profile vllm up tee-server vllm-lotus
+  vllm-lotus:
+    build:
+      context: ..
+      dockerfile: setupB/Dockerfile.gpu
+    container_name: lotus-vllm
+    ports:
+      - "${HTTP_PORT:-8000}:${HTTP_PORT:-8000}"
+    volumes:
+      - worker-export:/export:ro
+    environment:
+      - MODEL_PATH=/export/worker
+      - TEE_HOST=tee-server
+      - TEE_PORT=50051
+      - PP_SIZE=${PP_SIZE:-1}
+      - TP_SIZE=${TP_SIZE:-1}
+      - MAX_MODEL_LEN=${MAX_MODEL_LEN:-4096}
+      - GPU_MEMORY_UTILIZATION=${GPU_MEMORY_UTILIZATION:-0.8}
+      - HTTP_PORT=${HTTP_PORT:-8000}
+      - DTYPE=${DTYPE:-float32}
+    depends_on:
+      tee-server:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    # Override CMD: run vLLM with LOTUS + PP/TP
+    command: >
+      python run_vllm_lotus.py
+        --model_path /export/worker
+        --tee_host tee-server --tee_port 50051
+        --pp_size ${PP_SIZE:-1}
+        --tp_size ${TP_SIZE:-1}
+        --max_model_len ${MAX_MODEL_LEN:-4096}
+        --gpu_memory_utilization ${GPU_MEMORY_UTILIZATION:-0.8}
+        --dtype ${DTYPE:-float32}
+        --serve --port ${HTTP_PORT:-8000}
+    profiles:
+      - vllm
+    restart: unless-stopped
+
+volumes:
+  worker-export:

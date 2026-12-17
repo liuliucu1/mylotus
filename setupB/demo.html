@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LOTUS — Secure LLM Inference Demo</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0f1117;--card:#1a1d28;--border:#2a2d3a;--accent:#6366f1;--accent2:#22d3ee;--green:#22c55e;--orange:#f59e0b;--text:#e2e8f0;--muted:#94a3b8;--gpu:#6366f1;--tee:#22d3ee;--comm:#f59e0b;--lotus:#a78bfa}
+body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.container{max-width:1400px;margin:0 auto;padding:24px 16px}
+header{text-align:center;padding:40px 0 32px;border-bottom:1px solid var(--border);margin-bottom:32px}
+header h1{font-size:clamp(1.5rem,5vw,2.4rem);font-weight:700;letter-spacing:-0.02em;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+header p{color:var(--muted);font-size:clamp(0.85rem,2.5vw,1.05rem);margin-top:8px}
+.badge{display:inline-block;padding:3px 10px;border-radius:12px;font-size:0.75rem;font-weight:600;margin:0 4px}
+.badge-gpu{background:rgba(99,102,241,0.15);color:var(--gpu);border:1px solid rgba(99,102,241,0.3)}
+.badge-tee{background:rgba(34,211,238,0.15);color:var(--tee);border:1px solid rgba(34,211,238,0.3)}
+.badge-comm{background:rgba(245,158,11,0.15);color:var(--comm);border:1px solid rgba(245,158,11,0.3)}
+.badge-lotus{background:rgba(167,139,250,0.15);color:var(--lotus);border:1px solid rgba(167,139,250,0.3)}
+.arch-diagram{display:flex;align-items:center;justify-content:center;gap:12px;margin:24px 0;flex-wrap:wrap}
+.arch-box{padding:14px 20px;border-radius:12px;text-align:center;min-width:0;flex:1 1 200px;max-width:320px}
+.arch-gpu{background:rgba(99,102,241,0.1);border:2px solid var(--gpu)}
+.arch-tee{background:rgba(34,211,238,0.1);border:2px solid var(--tee)}
+.arch-arrow{font-size:2rem;color:var(--comm);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:.4}50%{opacity:1}}
+.arch-box h3{font-size:1rem;margin-bottom:4px}
+.arch-box p{font-size:0.8rem;color:var(--muted)}
+.input-section{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;margin-bottom:24px}
+.input-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.input-row .field{flex:1;min-width:0}
+.input-row label{display:block;font-size:0.85rem;color:var(--muted);margin-bottom:6px;font-weight:500}
+.input-row input,.input-row textarea{width:100%;padding:12px 16px;background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.95rem;outline:none;transition:border-color .2s}
+.input-row input:focus,.input-row textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical;min-height:60px;font-family:inherit}
+button{padding:12px 24px;background:linear-gradient(135deg,var(--accent),#818cf8);color:#fff;border:none;border-radius:10px;font-size:0.95rem;font-weight:600;cursor:pointer;transition:transform .1s,box-shadow .2s;white-space:nowrap;width:auto}
+button:hover{transform:translateY(-1px);box-shadow:0 4px 20px rgba(99,102,241,0.3)}
+button:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.btn-compare{background:linear-gradient(135deg,var(--accent2),var(--green))}
+.btn-compare:hover{box-shadow:0 4px 20px rgba(34,211,238,0.3)}
+.output-section{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin-bottom:24px;min-height:80px}
+.output-label{font-size:0.8rem;text-transform:uppercase;letter-spacing:0.05em;font-weight:600;margin-bottom:6px}
+.output-prompt{color:var(--muted);font-size:1rem;padding:12px 16px;background:rgba(255,255,255,0.03);border-radius:8px;margin-bottom:12px;white-space:pre-wrap;word-break:break-word}
+.output-response{color:var(--green);font-size:1rem;font-weight:500;padding:12px 16px;background:rgba(34,197,94,0.05);border:1px solid rgba(34,197,94,0.15);border-radius:8px;white-space:pre-wrap;word-break:break-word}
+.stats-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:24px}
+.stat-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 10px;text-align:center}
+.stat-card .value{font-size:clamp(1.3rem,4vw,1.8rem);font-weight:700;margin:4px 0}
+.stat-card .label{font-size:0.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em}
+.stat-card.gpu .value{color:var(--gpu)}
+.stat-card.tee .value{color:var(--tee)}
+.stat-card.comm .value{color:var(--comm)}
+.charts-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:24px}
+.chart-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px}
+.chart-card h3{font-size:1rem;margin-bottom:12px;color:var(--text)}
+.chart-container{position:relative;height:300px;min-height:220px}
+.layer-table-wrap{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:24px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.layer-table-wrap h3{font-size:1rem;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:0.85rem}
+th{text-align:left;padding:8px 12px;color:var(--muted);border-bottom:1px solid var(--border);font-weight:600;text-transform:uppercase;font-size:0.75rem;letter-spacing:0.05em}
+td{padding:8px 12px;border-bottom:1px solid rgba(42,45,58,0.5)}
+tr:hover td{background:rgba(99,102,241,0.05)}
+.bar{height:8px;border-radius:4px;display:inline-block;vertical-align:middle;min-width:4px}
+.bar-gpu{background:var(--gpu)}
+.bar-tee{background:var(--tee)}
+.bar-comm{background:var(--comm)}
+.spinner{display:inline-block;width:20px;height:20px;border:2px solid rgba(255,255,255,0.3);border-top:2px solid #fff;border-radius:50%;animation:spin .6s linear infinite;margin-right:8px;vertical-align:middle}
+@keyframes spin{to{transform:rotate(360deg)}}
+footer{text-align:center;padding:32px 0;color:var(--muted);font-size:0.85rem;border-top:1px solid var(--border);margin-top:40px}
+#status{color:var(--muted);font-size:0.9rem;margin-top:12px;min-height:24px}
+.hidden{display:none}
+
+/* === Compare section === */
+.compare-outputs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:24px}
+.compare-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;position:relative}
+.compare-card h4{font-size:0.95rem;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.compare-card .compare-text{color:var(--green);font-size:0.95rem;padding:12px;background:rgba(34,197,94,0.05);border:1px solid rgba(34,197,94,0.15);border-radius:8px;white-space:pre-wrap;word-break:break-word;min-height:60px}
+.compare-card .compare-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;font-size:0.85rem}
+.compare-card .compare-stats .cs-label{color:var(--muted)}
+.compare-card .compare-stats .cs-value{font-weight:700;text-align:right}
+.compare-card.mode-gpu{border-top:3px solid var(--gpu)}
+.compare-card.mode-lotus{border-top:3px solid var(--lotus)}
+.compare-card.mode-tee{border-top:3px solid var(--tee)}
+.ratio-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px}
+.ratio-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;text-align:center}
+.ratio-card .ratio-value{font-size:2.2rem;font-weight:800;margin:8px 0}
+.ratio-card .ratio-label{font-size:0.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em}
+.ratio-card .ratio-sub{font-size:0.75rem;color:var(--muted);margin-top:4px}
+.section-title{font-size:1.3rem;font-weight:700;margin:32px 0 16px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+
+/* === Responsive: Tablet (<=900px) === */
+@media(max-width:900px){
+  .container{padding:16px 12px}
+  header{padding:24px 0 20px;margin-bottom:20px}
+  .charts-grid{grid-template-columns:1fr;gap:16px}
+  .compare-outputs{grid-template-columns:1fr}
+  .ratio-row{grid-template-columns:1fr 1fr;gap:12px}
+  .arch-diagram{gap:8px}
+  .arch-arrow{font-size:1.5rem}
+}
+
+/* === Responsive: Mobile (<=600px) === */
+@media(max-width:600px){
+  .container{padding:12px 8px}
+  header{padding:20px 0 16px;margin-bottom:16px}
+  header .badge{margin:2px;font-size:0.7rem;padding:2px 8px}
+  .arch-diagram{flex-direction:column;gap:6px}
+  .arch-box{flex:1 1 100%;max-width:100%;padding:12px 16px}
+  .arch-arrow{transform:rotate(90deg);font-size:1.3rem}
+  .input-section{padding:14px 12px}
+  .input-row{flex-direction:column;align-items:stretch;gap:10px}
+  .input-row .field{flex:none}
+  .input-row .field[style*="flex:0.5"]{flex:none!important}
+  .input-row .field[style*="flex:3"]{flex:none!important}
+  .input-row>div:last-child{flex-direction:row!important;gap:8px}
+  .input-row>div:last-child button{flex:1}
+  button{padding:12px 16px;font-size:0.9rem}
+  .stats-row{grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+  .stat-card{padding:10px 6px;border-radius:10px}
+  .stat-card .value{font-size:1.2rem}
+  .stat-card .label{font-size:0.65rem;letter-spacing:0.03em}
+  .chart-card{padding:14px 10px;border-radius:12px}
+  .chart-card h3{font-size:0.85rem;margin-bottom:8px}
+  .chart-container{height:250px;min-height:200px}
+  .output-section{padding:16px 12px}
+  .output-prompt,.output-response{padding:10px 12px;font-size:0.9rem}
+  .compare-card{padding:14px 12px}
+  .compare-card .compare-text{font-size:0.85rem;padding:10px}
+  .compare-card .compare-stats{font-size:0.8rem;gap:6px}
+  .ratio-row{grid-template-columns:1fr 1fr;gap:8px}
+  .ratio-card{padding:14px 10px}
+  .ratio-card .ratio-value{font-size:1.6rem}
+  .ratio-card .ratio-label{font-size:0.7rem}
+  .ratio-card .ratio-sub{font-size:0.65rem}
+  .layer-table-wrap{padding:12px 8px;border-radius:12px}
+  table{font-size:0.75rem}
+  th{padding:6px 8px;font-size:0.65rem}
+  td{padding:6px 8px}
+  .section-title{font-size:1.1rem;margin:24px 0 12px}
+  footer{padding:20px 0;font-size:0.8rem;margin-top:24px}
+}
+
+/* === Responsive: Small Mobile (<=400px) === */
+@media(max-width:400px){
+  .container{padding:8px 6px}
+  .stats-row{grid-template-columns:repeat(3,1fr);gap:6px}
+  .stat-card .value{font-size:1rem}
+  .ratio-row{grid-template-columns:1fr;gap:6px}
+  .ratio-card .ratio-value{font-size:1.4rem}
+  .chart-container{height:220px;min-height:180px}
+  .compare-card .compare-stats{grid-template-columns:1fr 1fr;gap:4px}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>LOTUS Secure Inference</h1>
+    <p>TEE-GPU Hybrid Framework for Provably Lossless Confidential LLM Inference</p>
+    <div style="margin-top:12px">
+      <span class="badge badge-gpu">GPU: NVIDIA A10</span>
+      <span class="badge badge-tee">TEE: Intel TDX (CPU)</span>
+      <span class="badge badge-comm">Protocol: TCP RPC</span>
+    </div>
+  </header>
+
+  <div class="arch-diagram">
+    <div class="arch-box arch-tee">
+      <h3>TEE Server (CPU TDX)</h3>
+      <p>Layer 0 &bull; RMSNorm &bull; Permutations<br>OTP &beta; &bull; LM Head &bull; Secrets P&#8321;, &gamma;</p>
+    </div>
+    <div class="arch-arrow">&#8596;</div>
+    <div class="arch-box arch-gpu">
+      <h3>GPU Worker (A10)</h3>
+      <p>Attention &bull; MLP &bull; Layers 1&ndash;27<br>Pre-permuted weights &bull; &gt;99% FLOPs</p>
+    </div>
+  </div>
+
+  <div class="input-section">
+    <div class="input-row">
+      <div class="field" style="flex:3">
+        <label>Prompt</label>
+        <textarea id="prompt" rows="2">Explain what a neural network is in one sentence:</textarea>
+      </div>
+      <div class="field" style="flex:0.5">
+        <label>Max Tokens</label>
+        <input type="number" id="maxTokens" value="30" min="1" max="200">
+      </div>
+      <div class="field" style="flex:0.5">
+        <label>Temperature</label>
+        <input type="number" id="temperature" value="0" min="0" max="2" step="0.1">
+      </div>
+      <div style="display:flex;gap:8px;flex-direction:column">
+        <button id="compareBtn" class="btn-compare" onclick="runCompare()">Compare All</button>
+        <button id="runBtn" onclick="runInference()">Lotus Detail</button>
+      </div>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <!-- ========== Compare Results ========== -->
+  <div id="compareResults" class="hidden">
+    <h2 class="section-title">Three-Way Comparison: GPU-Only vs Lotus vs Full-TEE</h2>
+
+    <div class="compare-outputs" id="compareOutputs"></div>
+
+    <div class="ratio-row" id="ratioRow"></div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3>Total Inference Time (ms)</h3>
+        <div class="chart-container"><canvas id="compareTotalChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Prefill vs Decode Breakdown (ms)</h3>
+        <div class="chart-container"><canvas id="compareBreakdownChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Throughput (tokens/sec)</h3>
+        <div class="chart-container"><canvas id="compareTpsChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Avg Decode Latency (ms/token)</h3>
+        <div class="chart-container"><canvas id="compareDecodeChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== Lotus Detail Results ========== -->
+  <div id="results" class="hidden">
+    <h2 class="section-title">Lotus Detailed Metrics</h2>
+
+    <div class="output-section" id="outputSection">
+      <div><span class="output-label" style="color:var(--muted)">Prompt</span></div>
+      <div class="output-prompt" id="outputPrompt"></div>
+      <div><span class="output-label" style="color:var(--green)">Response</span></div>
+      <div class="output-response" id="outputResponse"></div>
+    </div>
+
+    <div class="stats-row" id="statsRow"></div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3>Per-Layer Latency Breakdown (First Decode Step)</h3>
+        <div class="chart-container"><canvas id="layerChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Time Distribution</h3>
+        <div class="chart-container"><canvas id="pieChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Decode Step Latency (ms/token)</h3>
+        <div class="chart-container"><canvas id="decodeChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>TEE RPC Communication per Layer</h3>
+        <div class="chart-container"><canvas id="commChart"></canvas></div>
+      </div>
+    </div>
+
+    <div class="layer-table-wrap">
+      <h3>Per-Layer Detail (First Decode Step)</h3>
+      <table id="layerTable">
+        <thead><tr>
+          <th>Layer</th><th>Operation</th><th>Device</th>
+          <th>Total (ms)</th><th>TEE RPC (ms)</th><th>GPU Compute (ms)</th><th>Visual</th>
+        </tr></thead>
+        <tbody id="layerTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>
+    LOTUS &mdash; Dual-Invariant Protection &bull; &beta; OTP &bull; P&#8321; Feature Permutation &bull; &Pi;<sub>s</sub> Sequence Permutation &bull; &gamma; RMSNorm in TEE
+  </footer>
+</div>
+
+<script>
+const API = window.location.origin;
+let charts = {};
+
+function destroyCharts() {
+  Object.values(charts).forEach(c => c.destroy());
+  charts = {};
+}
+
+/* ===================== Compare All ===================== */
+async function runCompare() {
+  const btn = document.getElementById('compareBtn');
+  const runBtn = document.getElementById('runBtn');
+  const status = document.getElementById('status');
+  btn.disabled = true; runBtn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Comparing...';
+  status.textContent = 'Running GPU-Only, Lotus, and Full-TEE sequentially...';
+  document.getElementById('compareResults').classList.add('hidden');
+  document.getElementById('results').classList.add('hidden');
+  destroyCharts();
+
+  try {
+    const resp = await fetch(`${API}/compare`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        prompt: document.getElementById('prompt').value,
+        max_new_tokens: parseInt(document.getElementById('maxTokens').value),
+        temperature: parseFloat(document.getElementById('temperature').value),
+      })
+    });
+    const data = await resp.json();
+    status.textContent = '';
+    renderCompare(data);
+    document.getElementById('compareResults').classList.remove('hidden');
+  } catch (e) {
+    status.textContent = 'Error: ' + e.message;
+  } finally {
+    btn.disabled = false; runBtn.disabled = false;
+    btn.textContent = 'Compare All';
+  }
+}
+
+function renderCompare(data) {
+  const modes = data.modes;
+  const prompt = data.prompt;
+
+  // --- Three-column output cards ---
+  const modeConfig = [
+    {key:'gpu_only', label:'GPU-Only (Plaintext)', cls:'mode-gpu', badgeCls:'badge-gpu', color:'var(--gpu)'},
+    {key:'lotus', label:'Lotus (TEE + GPU)', cls:'mode-lotus', badgeCls:'badge-lotus', color:'var(--lotus)'},
+    {key:'full_tee', label:'Full-TEE (CPU Only)', cls:'mode-tee', badgeCls:'badge-tee', color:'var(--tee)'},
+  ];
+
+  let cardsHtml = '';
+  modeConfig.forEach(mc => {
+    const m = modes[mc.key];
+    if (!m) return;
+    const responseText = m.text.startsWith(prompt) ? m.text.slice(prompt.length).trim() : m.text;
+    cardsHtml += `
+      <div class="compare-card ${mc.cls}">
+        <h4><span class="badge ${mc.badgeCls}">${mc.label}</span></h4>
+        <div class="compare-text">${esc(responseText)}</div>
+        <div class="compare-stats">
+          <span class="cs-label">Total</span><span class="cs-value">${(m.total_ms/1000).toFixed(2)}s</span>
+          <span class="cs-label">Prefill</span><span class="cs-value">${m.prefill_ms.toFixed(0)}ms</span>
+          <span class="cs-label">Decode</span><span class="cs-value">${m.decode_ms.toFixed(0)}ms</span>
+          <span class="cs-label">Avg Decode</span><span class="cs-value">${m.avg_decode_ms.toFixed(1)}ms/tok</span>
+          <span class="cs-label">Throughput</span><span class="cs-value" style="color:${mc.color}">${m.tps.toFixed(1)} tok/s</span>
+          <span class="cs-label">Tokens</span><span class="cs-value">${m.tokens_generated}</span>
+        </div>
+      </div>`;
+  });
+  document.getElementById('compareOutputs').innerHTML = cardsHtml;
+
+  // --- Ratio cards ---
+  let ratioHtml = '';
+  if (modes.gpu_only && modes.lotus) {
+    const r = (modes.lotus.total_ms / modes.gpu_only.total_ms).toFixed(2);
+    ratioHtml += `
+      <div class="ratio-card">
+        <div class="ratio-label">Lotus vs GPU-Only</div>
+        <div class="ratio-value" style="color:var(--lotus)">${r}x</div>
+        <div class="ratio-sub">Overhead ratio (lower is better)</div>
+      </div>`;
+  }
+  if (modes.gpu_only && modes.full_tee) {
+    const r = (modes.full_tee.total_ms / modes.gpu_only.total_ms).toFixed(1);
+    ratioHtml += `
+      <div class="ratio-card">
+        <div class="ratio-label">Full-TEE vs GPU-Only</div>
+        <div class="ratio-value" style="color:var(--tee)">${r}x</div>
+        <div class="ratio-sub">Full CPU slowdown</div>
+      </div>`;
+  }
+  if (modes.lotus && modes.full_tee) {
+    const r = (modes.full_tee.total_ms / modes.lotus.total_ms).toFixed(1);
+    ratioHtml += `
+      <div class="ratio-card">
+        <div class="ratio-label">Full-TEE vs Lotus</div>
+        <div class="ratio-value" style="color:var(--green)">${r}x</div>
+        <div class="ratio-sub">Lotus speedup over pure TEE</div>
+      </div>`;
+  }
+  // Lossless verification
+  if (modes.gpu_only && modes.lotus) {
+    const gpuResp = modes.gpu_only.text.startsWith(prompt) ? modes.gpu_only.text.slice(prompt.length).trim() : modes.gpu_only.text;
+    const lotusResp = modes.lotus.text.startsWith(prompt) ? modes.lotus.text.slice(prompt.length).trim() : modes.lotus.text;
+    const match = gpuResp === lotusResp;
+    ratioHtml += `
+      <div class="ratio-card" style="border-color:${match?'var(--green)':'var(--orange)'}">
+        <div class="ratio-label">Lossless Verification</div>
+        <div class="ratio-value" style="color:${match?'var(--green)':'var(--orange)'}">${match?'PASS':'DIFF'}</div>
+        <div class="ratio-sub">${match?'Output identical to GPU-Only':'Outputs differ (try temperature=0)'}</div>
+      </div>`;
+  }
+  document.getElementById('ratioRow').innerHTML = ratioHtml;
+
+  // --- Charts ---
+  const labels = [];
+  const totalTimes = [];
+  const prefillTimes = [];
+  const decodeTimes = [];
+  const tpsVals = [];
+  const avgDecodeVals = [];
+  const bgColors = [];
+  const borderColors = [];
+
+  const colorMap = {
+    gpu_only: {bg:'rgba(99,102,241,0.7)', border:'rgba(99,102,241,1)'},
+    lotus: {bg:'rgba(167,139,250,0.7)', border:'rgba(167,139,250,1)'},
+    full_tee: {bg:'rgba(34,211,238,0.7)', border:'rgba(34,211,238,1)'},
+  };
+  const labelMap = {gpu_only:'GPU-Only', lotus:'Lotus', full_tee:'Full-TEE'};
+
+  ['gpu_only','lotus','full_tee'].forEach(k => {
+    if (!modes[k]) return;
+    labels.push(labelMap[k]);
+    totalTimes.push(modes[k].total_ms);
+    prefillTimes.push(modes[k].prefill_ms);
+    decodeTimes.push(modes[k].decode_ms);
+    tpsVals.push(modes[k].tps);
+    avgDecodeVals.push(modes[k].avg_decode_ms);
+    bgColors.push(colorMap[k].bg);
+    borderColors.push(colorMap[k].border);
+  });
+
+  const chartOpts = (title, yLabel) => ({
+    responsive:true, maintainAspectRatio:false,
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'}},
+      y:{ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'},title:{display:true,text:yLabel,color:'#94a3b8'}}
+    }
+  });
+
+  // Total time bar
+  charts.compareTotal = new Chart(document.getElementById('compareTotalChart').getContext('2d'), {
+    type:'bar',
+    data:{labels, datasets:[{data:totalTimes, backgroundColor:bgColors, borderColor:borderColors, borderWidth:1, borderRadius:6}]},
+    options: chartOpts('','ms')
+  });
+
+  // Prefill vs Decode grouped
+  charts.compareBreakdown = new Chart(document.getElementById('compareBreakdownChart').getContext('2d'), {
+    type:'bar',
+    data:{labels, datasets:[
+      {label:'Prefill', data:prefillTimes, backgroundColor:'rgba(245,158,11,0.7)', borderRadius:4},
+      {label:'Decode', data:decodeTimes, backgroundColor:'rgba(34,197,94,0.7)', borderRadius:4},
+    ]},
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#94a3b8'}}},
+      scales:{
+        x:{ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'}},
+        y:{ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'},title:{display:true,text:'ms',color:'#94a3b8'}}
+      }
+    }
+  });
+
+  // TPS bar
+  charts.compareTps = new Chart(document.getElementById('compareTpsChart').getContext('2d'), {
+    type:'bar',
+    data:{labels, datasets:[{data:tpsVals, backgroundColor:bgColors, borderColor:borderColors, borderWidth:1, borderRadius:6}]},
+    options: chartOpts('','tokens/sec')
+  });
+
+  // Avg decode latency
+  charts.compareAvgDecode = new Chart(document.getElementById('compareDecodeChart').getContext('2d'), {
+    type:'bar',
+    data:{labels, datasets:[{data:avgDecodeVals, backgroundColor:bgColors, borderColor:borderColors, borderWidth:1, borderRadius:6}]},
+    options: chartOpts('','ms/token')
+  });
+}
+
+/* ===================== Lotus Detail ===================== */
+async function runInference() {
+  const btn = document.getElementById('runBtn');
+  const compareBtn = document.getElementById('compareBtn');
+  const status = document.getElementById('status');
+  btn.disabled = true; compareBtn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Running...';
+  status.textContent = 'Sending request to GPU Worker + TEE Server pipeline...';
+  document.getElementById('results').classList.add('hidden');
+  document.getElementById('compareResults').classList.add('hidden');
+  destroyCharts();
+
+  try {
+    const resp = await fetch(`${API}/generate_with_metrics`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        prompt: document.getElementById('prompt').value,
+        max_new_tokens: parseInt(document.getElementById('maxTokens').value),
+        temperature: parseFloat(document.getElementById('temperature').value),
+      })
+    });
+    const data = await resp.json();
+    status.textContent = '';
+    renderResults(data);
+    document.getElementById('results').classList.remove('hidden');
+  } catch (e) {
+    status.textContent = 'Error: ' + e.message;
+  } finally {
+    btn.disabled = false; compareBtn.disabled = false;
+    btn.textContent = 'Lotus Detail';
+  }
+}
+
+function renderResults(d) {
+  // Output text
+  document.getElementById('outputPrompt').textContent = d.prompt;
+  document.getElementById('outputResponse').textContent = d.text.slice(d.prompt.length).trim();
+
+  // Stats cards
+  const prefillMs = d.prefill.time_ms;
+  const decodeMs = d.decode.total_ms;
+  const totalMs = d.total_time_ms;
+  const tps = d.tokens_per_second;
+
+  // Estimate total TEE comm time from decode per_layer_detail
+  let totalTeeComm = 0;
+  (d.decode.per_layer_detail || []).forEach(l => totalTeeComm += l.comm_ms);
+
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card"><div class="label">Total Time</div><div class="value">${(totalMs/1000).toFixed(2)}s</div></div>
+    <div class="stat-card gpu"><div class="label">Prefill</div><div class="value">${prefillMs.toFixed(0)}ms</div></div>
+    <div class="stat-card tee"><div class="label">Avg Decode</div><div class="value">${d.decode.avg_step_ms.toFixed(1)}ms</div></div>
+    <div class="stat-card comm"><div class="label">Tokens/sec</div><div class="value">${tps.toFixed(1)}</div></div>
+    <div class="stat-card"><div class="label">Tokens Generated</div><div class="value">${d.tokens_generated}</div></div>
+    <div class="stat-card tee"><div class="label">TEE RPC/step</div><div class="value">${totalTeeComm.toFixed(1)}ms</div></div>
+  `;
+
+  // Per-layer chart data from first decode step
+  const step0 = d.decode.steps && d.decode.steps[0];
+  const layerMetrics = step0 ? step0.layer_metrics.filter(m=>m.phase==='decoder_layer') : [];
+  const teeRpc = step0 ? step0.tee_rpc_metrics : [];
+
+  // Build per-layer breakdown
+  const layers = layerMetrics.map(m => m.layer);
+  const totalTimes = layerMetrics.map(m => m.total_ms);
+
+  // Group TEE RPC by layer
+  const teeBylayer = {};
+  teeRpc.forEach(r => {
+    if(!teeBylayer[r.layer_idx]) teeBylayer[r.layer_idx] = 0;
+    teeBylayer[r.layer_idx] += r.comm_ms;
+  });
+  const teePerLayer = layers.map(l => teeBylayer[l] || 0);
+  const gpuPerLayer = totalTimes.map((t,i) => Math.max(0, t - teePerLayer[i]));
+
+  // Layer stacked bar chart
+  const ctx1 = document.getElementById('layerChart').getContext('2d');
+  charts.layer = new Chart(ctx1, {
+    type: 'bar',
+    data: {
+      labels: layers.map(l => `L${l}`),
+      datasets: [
+        {label:'GPU Compute',data:gpuPerLayer,backgroundColor:'rgba(99,102,241,0.7)',borderRadius:2},
+        {label:'TEE RPC',data:teePerLayer,backgroundColor:'rgba(34,211,238,0.7)',borderRadius:2},
+      ]
+    },
+    options: {
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#94a3b8'}}},
+      scales:{
+        x:{stacked:true,ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'}},
+        y:{stacked:true,ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'},title:{display:true,text:'ms',color:'#94a3b8'}}
+      }
+    }
+  });
+
+  // Pie chart
+  const totalGpu = gpuPerLayer.reduce((a,b)=>a+b,0);
+  const totalTee = teePerLayer.reduce((a,b)=>a+b,0);
+  const initMs = step0 ? step0.layer_metrics.find(m=>m.phase==='init_request')?.total_ms||0 : 0;
+  const finMs = step0 ? step0.layer_metrics.find(m=>m.phase==='finalize')?.total_ms||0 : 0;
+
+  const ctx2 = document.getElementById('pieChart').getContext('2d');
+  charts.pie = new Chart(ctx2, {
+    type: 'doughnut',
+    data: {
+      labels: ['GPU Compute','TEE RPC (layers)','TEE init_request','TEE finalize'],
+      datasets: [{
+        data: [totalGpu.toFixed(1), totalTee.toFixed(1), initMs.toFixed(1), finMs.toFixed(1)],
+        backgroundColor: ['rgba(99,102,241,0.8)','rgba(34,211,238,0.8)','rgba(245,158,11,0.8)','rgba(34,197,94,0.8)'],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{position:'right',labels:{color:'#94a3b8',padding:16}}}
+    }
+  });
+
+  // Decode step line chart
+  const decodeSteps = d.decode.steps || [];
+  const allStepTimes = decodeSteps.map(s => s.time_ms);
+  const ctx3 = document.getElementById('decodeChart').getContext('2d');
+  charts.decode = new Chart(ctx3, {
+    type: 'line',
+    data: {
+      labels: decodeSteps.map(s => `Step ${s.step}`),
+      datasets: [{
+        label:'Latency (ms)',data:allStepTimes,
+        borderColor:'var(--accent)',backgroundColor:'rgba(99,102,241,0.1)',
+        fill:true,tension:0.3,pointRadius:3,pointBackgroundColor:'var(--accent)'
+      }]
+    },
+    options: {
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#94a3b8'}}},
+      scales:{
+        x:{ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'}},
+        y:{ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'},title:{display:true,text:'ms',color:'#94a3b8'}}
+      }
+    }
+  });
+
+  // TEE RPC comm bar chart
+  const rpcOps = teeRpc.map(r => `L${r.layer_idx} ${r.method.replace('tee_','').replace('rmsnorm_','rms_')}`);
+  const rpcTimes = teeRpc.map(r => r.comm_ms);
+  const ctx4 = document.getElementById('commChart').getContext('2d');
+  charts.comm = new Chart(ctx4, {
+    type: 'bar',
+    data: {
+      labels: rpcOps,
+      datasets: [{label:'RPC Time (ms)',data:rpcTimes,backgroundColor:'rgba(245,158,11,0.6)',borderRadius:2}]
+    },
+    options: {
+      responsive:true,maintainAspectRatio:false,indexAxis:'y',
+      plugins:{legend:{labels:{color:'#94a3b8'}}},
+      scales:{
+        x:{ticks:{color:'#94a3b8'},grid:{color:'rgba(42,45,58,0.5)'},title:{display:true,text:'ms',color:'#94a3b8'}},
+        y:{ticks:{color:'#94a3b8',font:{size:9}},grid:{color:'rgba(42,45,58,0.5)'}}
+      }
+    }
+  });
+
+  // Layer table
+  const maxMs = Math.max(...totalTimes, 1);
+  const tbody = document.getElementById('layerTableBody');
+  tbody.innerHTML = '';
+
+  // Add init row
+  if(step0){
+    const initM = step0.layer_metrics.find(m=>m.phase==='init_request');
+    if(initM){
+      tbody.innerHTML += `<tr>
+        <td><strong>0</strong></td><td>init_request (Layer 0 + encrypt)</td><td><span class="badge badge-tee">TEE</span></td>
+        <td>${initM.total_ms.toFixed(1)}</td><td>${initM.total_ms.toFixed(1)}</td><td>—</td>
+        <td><span class="bar bar-tee" style="width:${initM.total_ms/maxMs*120}px"></span></td>
+      </tr>`;
+    }
+  }
+
+  layerMetrics.forEach((m,i) => {
+    const teeMs = teePerLayer[i] || 0;
+    const gpuMs = gpuPerLayer[i] || 0;
+    tbody.innerHTML += `<tr>
+      <td><strong>${m.layer}</strong></td>
+      <td>Attention + MLP</td>
+      <td><span class="badge badge-gpu">GPU</span> + <span class="badge badge-tee">TEE</span></td>
+      <td>${m.total_ms.toFixed(1)}</td>
+      <td>${teeMs.toFixed(1)}</td>
+      <td>${gpuMs.toFixed(1)}</td>
+      <td><span class="bar bar-gpu" style="width:${gpuMs/maxMs*120}px"></span><span class="bar bar-tee" style="width:${teeMs/maxMs*120}px;margin-left:1px"></span></td>
+    </tr>`;
+  });
+
+  // Add finalize row
+  if(step0){
+    const finM = step0.layer_metrics.find(m=>m.phase==='finalize');
+    if(finM){
+      tbody.innerHTML += `<tr>
+        <td><strong>F</strong></td><td>finalize (decrypt + LM head)</td><td><span class="badge badge-tee">TEE</span></td>
+        <td>${finM.total_ms.toFixed(1)}</td><td>${finM.total_ms.toFixed(1)}</td><td>—</td>
+        <td><span class="bar bar-tee" style="width:${finM.total_ms/maxMs*120}px"></span></td>
+      </tr>`;
+    }
+  }
+}
+
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+</script>
+</body>
+</html>
