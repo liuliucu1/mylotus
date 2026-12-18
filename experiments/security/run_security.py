@@ -12,6 +12,7 @@ from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Lotus_pub"))
 from transformers import AutoConfig, AutoTokenizer
+from lotus.masking import add_beta_arguments
 from lotus.qwen3 import Qwen3ForCausalLM, SecureQwen3ForCausalLMV3
 
 if __package__:
@@ -118,7 +119,8 @@ def traces(model, ids, args):
     prefix = recovery_prefix(backbone)
     secure = SecureQwen3ForCausalLMV3.from_qwen3(
         model.cpu(), tee_device="cpu", layer_devices=[args.device],
-        perm_seed=args.seed, use_v4=True).eval()
+        perm_seed=args.seed, use_v4=True,
+        beta_dist=args.beta_dist, beta_injection=args.beta_injection).eval()
     perm = secure.tee.P1.to(args.device)
     for i, sample in enumerate(ids.split(1)):
         kwargs = dict(sigma=args.sigma, logits_to_keep=1, init_rng_seed=args.seed + i)
@@ -147,7 +149,9 @@ def main(argv=None):
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--dtype", choices=["float32", "float16", "bfloat16"], default="float16")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--sigma", type=float, default=1.0)
+    add_beta_arguments(parser)
+    parser.add_argument("--sigma", "--beta-scale", type=float, default=1.0,
+                        help="Standard deviation for N, half-width for U")
     parser.add_argument("--length", "--k", type=int, default=2048)
     parser.add_argument("--train", type=int, default=8)
     parser.add_argument("--test", type=int, default=2)

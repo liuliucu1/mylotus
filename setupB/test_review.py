@@ -25,12 +25,13 @@ def tiny(arch):
 
 
 @pytest.mark.parametrize("arch", ["qwen3", "llama"])
+@pytest.mark.parametrize("options", [{}, {"beta_dist": "U", "beta_injection": "before_layer0"}])
 @torch.no_grad()
-def test_export_and_requests(arch, tmp_path, monkeypatch):
+def test_export_and_requests(arch, tmp_path, monkeypatch, options):
     base = tiny(arch)
     source, out = tmp_path / arch, tmp_path / "export"
     base.save_pretrained(source)
-    server = TEEHandler(str(source), export_dir=out)
+    server = TEEHandler(str(source), export_dir=out, **options)
     assert not hasattr(server, "get_permutations")
     assert not hasattr(server, "permuter")
     cfg = json.loads((out / "config.json").read_text())

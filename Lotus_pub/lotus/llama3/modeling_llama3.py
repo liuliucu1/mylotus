@@ -197,7 +197,10 @@ class TEESecureInferenceV3(ResidualFlow):
         tee_device: str = "cpu",
         rms_norm_eps: float = 1e-5,
         model_dtype: Optional[torch.dtype] = None,
+        beta_dist: str = "normal",
+        beta_injection: str = "after_layer0",
     ):
+        super().__init__(beta_dist, beta_injection)
         self.gamma_attn = gamma_attn
         self.gamma_mlp = gamma_mlp
         self.gamma_final = gamma_final
@@ -265,8 +268,7 @@ class TEESecureInferenceV3(ResidualFlow):
         self._current_seq_len = N
         _t0 = _time.perf_counter()
 
-        self.beta = torch.randn(B, N, self.d, device=self.tee_device,
-                                dtype=torch.float32) * sigma
+        self.beta = self._sample_beta(B, N, sigma)
         L_minus_1 = self.num_layers - 1
         self.Pi_s = [torch.randperm(N, device=self.tee_device) for _ in range(L_minus_1)]
         self.Pi_s_inv = [torch.argsort(p) for p in self.Pi_s]
@@ -295,7 +297,7 @@ class TEESecureInferenceV3(ResidualFlow):
 
         _t1 = _time.perf_counter()
         with torch.no_grad():
-            h_1 = self.layer_0(
+            h_1 = self._run_layer0(
                 h_0,
                 attention_mask=attention_mask,
                 position_ids=position_ids,
@@ -303,13 +305,11 @@ class TEESecureInferenceV3(ResidualFlow):
                 cache_position=cache_position,
                 position_embeddings=position_embeddings,
             )
-        if isinstance(h_1, tuple):
-            h_1 = h_1[0]
         self._timing["layer0_ms"] = (_time.perf_counter() - _t1) * 1e3
 
         _t2 = _time.perf_counter()
         h_1_perm = h_1.float()[:, :, self.P1]
-        h_enc = h_1_perm + self.beta
+        h_enc = h_1_perm + self.beta if self.beta_injection == "after_layer0" else h_1_perm
         if self.model_dtype is not None:
             h_enc = h_enc.to(self.model_dtype)
         self._timing["encrypt_ms"] = (_time.perf_counter() - _t2) * 1e3
@@ -593,7 +593,10 @@ class SecureLlama3ForCausalLMV3(nn.Module):
         return slayer.to(target_device).eval()
 
     @classmethod
-    def prepare_runtime_from_llama3(cls, model, tee_device="cpu", perm_seed=42, layer_devices=None):
+    def prepare_runtime_from_llama3(
+        cls, model, tee_device="cpu", perm_seed=42, layer_devices=None,
+        beta_dist="normal", beta_injection="after_layer0",
+    ):
         config = model.config
         L = config.num_hidden_layers
         n_heads = config.num_attention_heads
@@ -640,6 +643,7 @@ class SecureLlama3ForCausalLMV3(nn.Module):
             head_dim=head_dim, num_layers=L, tee_device=tee_device,
             rms_norm_eps=getattr(config, "rms_norm_eps", 1e-5),
             model_dtype=model_dtype,
+            beta_dist=beta_dist, beta_injection=beta_injection,
         )
         return {
             "config": config, "tee": tee, "rotary_emb": rotary_emb,
@@ -650,6 +654,7 @@ class SecureLlama3ForCausalLMV3(nn.Module):
     @classmethod
     def from_llama3(
         cls, model, tee_device="cpu", perm_seed=42, layer_devices=None, use_v4: bool = True,
+        beta_dist="normal", beta_injection="after_layer0",
     ):
         """Build V3/V4 secure model from LlamaForCausalLM."""
         for n, p in model.named_parameters():
@@ -657,7 +662,10 @@ class SecureLlama3ForCausalLMV3(nn.Module):
                 raise RuntimeError(
                     f"Llama parameter '{n}' is meta (unmaterialized). "
                     "Reload with device_map placing weights on real devices.")
-        runtime = cls.prepare_runtime_from_llama3(model, tee_device, perm_seed, layer_devices)
+        runtime = cls.prepare_runtime_from_llama3(
+            model, tee_device, perm_seed, layer_devices,
+            beta_dist=beta_dist, beta_injection=beta_injection,
+        )
         config = runtime["config"]
         tee = runtime["tee"]
         permuter = runtime["permuter"]

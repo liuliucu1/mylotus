@@ -22,6 +22,7 @@ from transformers import AutoTokenizer
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from lotus.masking import add_beta_arguments
 from lotus.qwen3 import Qwen3ForCausalLM, build_secure_model
 
 
@@ -45,6 +46,9 @@ def main():
                         help="Maximum new tokens to generate")
     parser.add_argument("--perm_seed", type=int, default=42,
                         help="Seed for generating permutation matrices")
+    add_beta_arguments(parser)
+    parser.add_argument("--beta-scale", "--sigma", type=float, default=1.0,
+                        help="Standard deviation for N, half-width for U")
     args = parser.parse_args()
 
     dtype_map = {
@@ -61,6 +65,7 @@ def main():
     secure_model = build_secure_model(
         base, tee_device=args.tee_device, layer_devices=[args.gpu_device],
         use_v4=args.version == "v4", perm_seed=args.perm_seed,
+        beta_dist=args.beta_dist, beta_injection=args.beta_injection,
     ).eval()
     del base
     print(f"[LOTUS] Secure model ready ({args.version}, tee={args.tee_device})")
@@ -70,7 +75,8 @@ def main():
 
     print(f"[LOTUS] Generating (max_new_tokens={args.max_new_tokens}) ...")
     with torch.no_grad():
-        output_ids = secure_model.generate(input_ids, max_new_tokens=args.max_new_tokens)
+        output_ids = secure_model.generate(
+            input_ids, max_new_tokens=args.max_new_tokens, sigma=args.beta_scale)
 
     output_text = tokenizer.decode(output_ids[0], skip_special_tokens=True)
     print(f"\n--- Output ---\n{output_text}\n")

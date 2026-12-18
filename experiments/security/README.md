@@ -9,6 +9,11 @@ LOTUS and its controls. They do not regenerate the historical four-defense table
 
 ## Inputs and commands
 
+Use `--beta-dist U --beta-injection before_layer0` for uniform masking
+at the embedding output. The defaults are `N` and `after_layer0`.
+The beta-only and LOTUS runs use the same [mask settings](../../Lotus_pub/readme.md#additive-mask),
+which are recorded in the report. The plaintext run is unchanged.
+
 Pass a model directory or a Hugging Face ID such as `Qwen/Qwen3-1.7B`.
 Use `--offline` for local files or cached snapshots only. Missing or mismatched
 model weights stop the run. Use distinct train and held-out files. Plain text uses nonempty lines. For

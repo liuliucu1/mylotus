@@ -29,4 +29,5 @@ $PYTHON "$SCRIPT_DIR/tee_server.py" \
     --host "$HOST" \
     --port "$PORT" \
     --tee_device cpu \
-    --export_dir "${EXPORT_DIR:?Set EXPORT_DIR to a new worker directory}"
+    --export_dir "${EXPORT_DIR:?Set EXPORT_DIR to a new worker directory}" \
+    "$@"

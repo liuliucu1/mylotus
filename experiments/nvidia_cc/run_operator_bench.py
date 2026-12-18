@@ -128,6 +128,7 @@ def _load_model(args: argparse.Namespace, torch: Any) -> Any:
         tee_device="cuda:0",
         layer_devices=["cuda:0"],
         perm_seed=args.permutation_seed,
+        beta_dist=args.beta_dist, beta_injection=args.beta_injection,
         use_v4=True,
     ).eval()
 
@@ -451,6 +452,8 @@ def run_worker(args: argparse.Namespace) -> int:
         allocated_before_load = int(torch.cuda.memory_allocated(0))
         nvml_before_load = _nvml_process_bytes()
         model = _load_model(args, torch)
+        if args.mode == "lotus":
+            manifest.environment.update(beta_dist=args.beta_dist, beta_injection=args.beta_injection)
         if int(model.config.vocab_size) != fixture.vocab_size:
             raise RuntimeError(
                 "fixture vocabulary does not match loaded model configuration"
@@ -532,7 +535,10 @@ def run_worker(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Lotus_pub"))
+    from lotus.masking import add_beta_arguments
     parser = argparse.ArgumentParser(description=__doc__)
+    add_beta_arguments(parser)
     parser.add_argument("--profile", choices=("h20_cc", "a40"), required=True)
     parser.add_argument("--mode", choices=("plaintext", "lotus"), required=True)
     parser.add_argument("--model-path", required=True)

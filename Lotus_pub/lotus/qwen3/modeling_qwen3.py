@@ -840,7 +840,10 @@ class TEESecureInferenceV3(ResidualFlow):
         tee_device: str = "cpu",
         rms_norm_eps: float = 1e-6,
         model_dtype: Optional[torch.dtype] = None,
+        beta_dist: str = "normal",
+        beta_injection: str = "after_layer0",
     ):
+        super().__init__(beta_dist, beta_injection)
         self.gamma_attn = gamma_attn
         self.gamma_mlp = gamma_mlp
         self.gamma_final = gamma_final
@@ -949,10 +952,7 @@ class TEESecureInferenceV3(ResidualFlow):
             rng.manual_seed(int(init_rng_seed))
 
         with _operator_measure(self, "beta_generate", -1):
-            if rng is None:
-                self.beta = torch.randn(B, N, self.d, device=self.tee_device, dtype=torch.float32) * sigma
-            else:
-                self.beta = torch.randn(B, N, self.d, device=self.tee_device, dtype=torch.float32, generator=rng) * sigma
+            self.beta = self._sample_beta(B, N, sigma, rng)
 
         # a1/a2 must persist across decode steps because KV cache K entries
         # have baked-in a2 scaling. Regenerating a1/a2 would break the
@@ -1027,7 +1027,7 @@ class TEESecureInferenceV3(ResidualFlow):
                 t.to(self.tee_device) for t in position_embeddings
             )
             with torch.no_grad():
-                h_1 = self.layer_0(
+                h_1 = self._run_layer0(
                     h_0,
                     attention_mask=attention_mask,
                     position_ids=position_ids,
@@ -1039,8 +1039,11 @@ class TEESecureInferenceV3(ResidualFlow):
 
         with _operator_measure(self, "initial_feature_permutation", 0):
             h_1_perm = h_1.float()[:, :, self.P1]
-        with _operator_measure(self, "initial_mask_add", 0):
-            h_enc = h_1_perm + self.beta
+        # In before_layer0 mode the addition is part of the layer0 timing.
+        h_enc = h_1_perm
+        if self.beta_injection == "after_layer0":
+            with _operator_measure(self, "initial_mask_add", 0):
+                h_enc = h_1_perm + self.beta
         if self.model_dtype is not None:
             h_enc = h_enc.to(self.model_dtype)
 
@@ -1774,6 +1777,7 @@ class SecureQwen3ForCausalLMV3(nn.Module):
         tee_device: str = "cpu",
         perm_seed: int = 42,
         layer_devices: Optional[list[str]] = None,
+        beta_dist: str = "normal", beta_injection: str = "after_layer0",
     ) -> dict:
         config = model.config
         L = config.num_hidden_layers
@@ -1815,6 +1819,7 @@ class SecureQwen3ForCausalLMV3(nn.Module):
             n_heads=n_heads, n_kv_heads=n_kv_heads, head_dim=head_dim,
             num_layers=L, tee_device=tee_device,
             rms_norm_eps=config.rms_norm_eps, model_dtype=model_dtype,
+            beta_dist=beta_dist, beta_injection=beta_injection,
         )
 
         return {
@@ -1831,9 +1836,12 @@ class SecureQwen3ForCausalLMV3(nn.Module):
         perm_seed: int = 42,
         layer_devices: Optional[list[str]] = None,
         use_v4: bool = False,
+        beta_dist: str = "normal", beta_injection: str = "after_layer0",
+        release_source_layers: bool = True,
     ) -> "SecureQwen3ForCausalLMV3":
         runtime = cls.prepare_runtime_from_qwen3(
             model, tee_device=tee_device, perm_seed=perm_seed, layer_devices=layer_devices,
+            beta_dist=beta_dist, beta_injection=beta_injection,
         )
         config = runtime["config"]
         tee = runtime["tee"]
@@ -1850,7 +1858,8 @@ class SecureQwen3ForCausalLMV3(nn.Module):
                 model_dtype=model_dtype, target_device=layer_device_plan[l - 1],
             )
             secure_layers.append(slayer)
-            model.model.layers[l] = None
+            if release_source_layers:
+                model.model.layers[l] = None
             if l % 8 == 0:
                 gc.collect()
                 if torch.cuda.is_available():
@@ -2048,10 +2057,12 @@ def build_secure_model(
     perm_seed: int = 42,
     use_v4: bool = True,
     layer_devices: Optional[list[str]] = None,
+    beta_dist: str = "normal", beta_injection: str = "after_layer0",
 ) -> SecureQwen3ForCausalLMV3:
     return SecureQwen3ForCausalLMV3.from_qwen3(
         plaintext_model, tee_device=tee_device,
         perm_seed=perm_seed, layer_devices=layer_devices, use_v4=use_v4,
+        beta_dist=beta_dist, beta_injection=beta_injection,
     )
 
 

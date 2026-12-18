@@ -1,12 +1,47 @@
 """Shared Fig. 15 block boundaries for Qwen3 and Llama3."""
 
+import math
 from contextlib import nullcontext
 
 import torch
 
+from .masking import beta_distribution, beta_injection_point
+
 
 class ResidualFlow:
     """TEE-side operations. Only masked skips may cross the attention boundary."""
+
+    def __init__(self, beta_dist="normal", beta_injection="after_layer0"):
+        self.beta_dist = beta_distribution(beta_dist)
+        self.beta_injection = beta_injection_point(beta_injection)
+
+    def _sample_beta(self, batch, tokens, sigma, generator=None):
+        """The legacy sigma parameter is the standard deviation for N and radius for U."""
+        if not math.isfinite(sigma) or sigma < 0:
+            raise ValueError("beta scale must be finite and nonnegative")
+        shape = (batch, tokens, self.d)
+        if self.beta_dist == "uniform":
+            return torch.empty(shape, device=self.tee_device, dtype=torch.float32).uniform_(
+                -sigma, sigma, generator=generator)
+        return torch.randn(shape, device=self.tee_device, dtype=torch.float32,
+                           generator=generator) * sigma
+
+    def _run_layer0(self, embeddings, **kwargs):
+        """Run the entire first block inside the TEE, in its original feature order."""
+        if self.beta_injection == "after_layer0":
+            result = self.layer_0(embeddings, **kwargs)
+            return result[0] if isinstance(result, tuple) else result
+
+        # beta is stored in the worker's feature order. Reindex it once here
+        # so applying P1 at the boundary yields precisely one copy of beta.
+        beta = self.beta[..., self.P1_inv]
+        residual = embeddings.float() + beta
+        layer = self.layer_0
+        attn_input = layer.input_layernorm((residual - beta).to(embeddings.dtype))
+        attn, _ = layer.self_attn(hidden_states=attn_input, **kwargs)
+        residual = residual + attn
+        mlp_input = layer.post_attention_layernorm((residual - beta).to(embeddings.dtype))
+        return residual + layer.mlp(mlp_input)
 
     def _measure(self, name, layer_idx):
         profiler = getattr(self, "_operator_profiler", None)

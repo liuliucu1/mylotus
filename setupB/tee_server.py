@@ -39,6 +39,7 @@ sys.path.insert(0, SCRIPT_DIR)
 
 from shm_transport import make_rpc_server
 from trusted_export import export_worker_model
+from lotus.masking import add_beta_arguments
 
 logging.basicConfig(
     level=logging.INFO,
@@ -132,7 +133,8 @@ class TEEHandler:
     Auto-detects Qwen3 vs LLaMA3 architecture.
     """
 
-    def __init__(self, model_path: str, tee_device: str = "cpu", perm_seed: Optional[int] = None, export_dir=None):
+    def __init__(self, model_path: str, tee_device: str = "cpu", perm_seed: Optional[int] = None,
+                 export_dir=None, beta_dist="normal", beta_injection="after_layer0"):
         if perm_seed is None:
             perm_seed = secrets.randbits(63)
         logger.info(f"Loading model from {model_path} ...")
@@ -155,11 +157,13 @@ class TEEHandler:
             from lotus.llama3.modeling_llama3 import SecureLlama3ForCausalLMV3
             runtime = SecureLlama3ForCausalLMV3.prepare_runtime_from_llama3(
                 base_model, tee_device=tee_device, perm_seed=perm_seed,
+                beta_dist=beta_dist, beta_injection=beta_injection,
             )
         else:
             from lotus.qwen3.modeling_qwen3 import SecureQwen3ForCausalLMV3
             runtime = SecureQwen3ForCausalLMV3.prepare_runtime_from_qwen3(
                 base_model, tee_device=tee_device, perm_seed=perm_seed,
+                beta_dist=beta_dist, beta_injection=beta_injection,
             )
 
         self.tee = runtime["tee"]
@@ -939,12 +943,14 @@ def main():
     parser.add_argument("--perm_seed", type=int, default=None,
                         help="Deterministic testing only. Default uses a private random seed.")
     parser.add_argument("--export_dir", required=True, help="New directory for transformed worker weights")
+    add_beta_arguments(parser)
     args = parser.parse_args()
 
     handler = TEEHandler(
         model_path=args.model_path,
         tee_device=args.tee_device,
         perm_seed=args.perm_seed, export_dir=args.export_dir,
+        beta_dist=args.beta_dist, beta_injection=args.beta_injection,
     )
 
     server = make_rpc_server(handler, host=args.host, port=args.port)

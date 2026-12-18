@@ -17,6 +17,11 @@ python setupB/tee_server.py --model_path /trusted/model --export_dir /exports/ru
   --tee_device cpu --host 127.0.0.1 --port 50051
 ```
 
+Layer 0 always runs in the trusted process. To use a uniform mask on the
+embedding output, pass `--beta-dist U --beta-injection before_layer0` to
+`tee_server.py` or `run_tee_server.sh`. The defaults are `N` (Gaussian) and
+`after_layer0`. Both options are independent and require no worker changes.
+
 Choose a fresh export directory for each server start. The server samples a seed
 locally unless the experimenter supplies the deterministic test option
 `--perm_seed`. It processes the weights before opening the listener. It exports

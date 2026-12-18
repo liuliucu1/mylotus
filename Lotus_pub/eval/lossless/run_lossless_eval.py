@@ -42,6 +42,8 @@ import torch
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(THIS_DIR.parents[1]))
+from lotus.masking import add_beta_arguments
 
 _DTYPE_MAP = {
     "fp16": torch.float16,
@@ -137,7 +139,8 @@ def _dequantize_model(model):
 
 def build_secure_model(
     plaintext_model, model_type: str, tee_device: str = "cuda:1",
-    is_quantized: bool = False,
+    is_quantized: bool = False, beta_dist="normal", beta_injection="after_layer0",
+    keep_plaintext=False,
 ):
     """Build V3 secure model from plaintext model."""
     if is_quantized:
@@ -147,11 +150,14 @@ def build_secure_model(
     if model_type == "qwen3":
         from lotus.qwen3.modeling_qwen3 import SecureQwen3ForCausalLMV3
         return SecureQwen3ForCausalLMV3.from_qwen3(
-            plaintext_model, tee_device=tee_device, perm_seed=42)
+            plaintext_model, tee_device=tee_device, perm_seed=42,
+            beta_dist=beta_dist, beta_injection=beta_injection,
+            release_source_layers=not keep_plaintext)
     elif model_type == "llama3":
         from lotus.llama3.modeling_llama3 import SecureLlama3ForCausalLMV3
         return SecureLlama3ForCausalLMV3.from_llama3(
-            plaintext_model, tee_device=tee_device, perm_seed=42)
+            plaintext_model, tee_device=tee_device, perm_seed=42,
+            beta_dist=beta_dist, beta_injection=beta_injection)
     else:
         raise ValueError(f"Unknown model_type: {model_type}")
 
@@ -329,6 +335,7 @@ def compare_all_datasets_sequential(
     dataset_inputs: dict[str, list[torch.Tensor]],
     tee_device: str = "cuda:1",
     dtype: str = "fp16",
+    beta_dist="normal", beta_injection="after_layer0",
 ) -> dict:
     """Sequential mode for large models (70B) that can't hold both simultaneously."""
     is_quant = dtype in _QUANT_DTYPES
@@ -351,7 +358,9 @@ def compare_all_datasets_sequential(
         print(f"  Plaintext: {ds_name} — {len(inputs)} samples done")
 
     print("[sequential] Phase 2: Building secure model...")
-    secure_model = build_secure_model(model, model_type, tee_device, is_quantized=is_quant)
+    secure_model = build_secure_model(
+        model, model_type, tee_device, is_quantized=is_quant,
+        beta_dist=beta_dist, beta_injection=beta_injection)
     del model
     gc.collect()
     torch.cuda.empty_cache()
@@ -456,6 +465,7 @@ def run_lm_eval(
 def run_experiment(args, dtype_override: str | None = None):
     dtype = dtype_override or args.dtype
     tee_device = args.tee_device
+    beta_options = dict(beta_dist=args.beta_dist, beta_injection=args.beta_injection)
     is_quant = dtype in _QUANT_DTYPES
 
     out_dir = Path(args.out_dir)
@@ -526,7 +536,7 @@ def run_experiment(args, dtype_override: str | None = None):
 
         comparison_results = compare_all_datasets_sequential(
             args.model_path, args.model_type, args.device,
-            dataset_inputs, tee_device=tee_device, dtype=dtype,
+            dataset_inputs, tee_device=tee_device, dtype=dtype, **beta_options,
         )
 
         if not args.skip_lm_eval:
@@ -534,7 +544,7 @@ def run_experiment(args, dtype_override: str | None = None):
             model2, _ = load_model_and_tokenizer(
                 args.model_path, args.model_type, args.device, dtype=dtype)
             secure_model = build_secure_model(
-                model2, args.model_type, tee_device, is_quantized=is_quant)
+                model2, args.model_type, tee_device, is_quantized=is_quant, **beta_options)
             del model2
             gc.collect()
             torch.cuda.empty_cache()
@@ -557,7 +567,7 @@ def run_experiment(args, dtype_override: str | None = None):
         print(f"\n[Step 4] Building secure model (tee_device={tee_device})...")
         t0 = time.time()
         secure_model = build_secure_model(
-            model, args.model_type, tee_device, is_quantized=is_quant)
+            model, args.model_type, tee_device, is_quantized=is_quant, keep_plaintext=True, **beta_options)
         print(f"  Built in {time.time()-t0:.1f}s")
 
         print("\n[Step 4b] Logit comparison...")
@@ -590,6 +600,7 @@ def run_experiment(args, dtype_override: str | None = None):
         "model_type": args.model_type,
         "dtype": dtype,
         "tee_device": tee_device,
+        **beta_options,
         "tasks": tasks,
         "device": args.device,
         "plaintext_eval": plaintext_results,
@@ -649,6 +660,7 @@ def run_experiment(args, dtype_override: str | None = None):
 def main():
     parser = argparse.ArgumentParser(
         description="LOTUS vs Plaintext Lossless Evaluation")
+    add_beta_arguments(parser)
     parser.add_argument("--model_path", required=True,
                        help="Path to pretrained model")
     parser.add_argument("--model_type", required=True, choices=["qwen3", "llama3"],

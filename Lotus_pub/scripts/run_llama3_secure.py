@@ -23,6 +23,7 @@ from transformers.cache_utils import DynamicCache
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from lotus.masking import add_beta_arguments
 from lotus.llama3 import SecureLlama3ForCausalLMV3
 
 
@@ -46,6 +47,9 @@ def main():
                         help="Maximum new tokens to generate")
     parser.add_argument("--perm_seed", type=int, default=42,
                         help="Seed for generating permutation matrices")
+    add_beta_arguments(parser)
+    parser.add_argument("--beta-scale", "--sigma", type=float, default=1.0,
+                        help="Standard deviation for N, half-width for U")
     args = parser.parse_args()
 
     dtype_map = {
@@ -62,6 +66,7 @@ def main():
     secure_model = SecureLlama3ForCausalLMV3.from_llama3(
         base, tee_device=args.tee_device, layer_devices=[args.gpu_device],
         use_v4=args.version == "v4", perm_seed=args.perm_seed,
+        beta_dist=args.beta_dist, beta_injection=args.beta_injection,
     ).eval()
     del base
     print(f"[LOTUS] Secure model ready ({args.version}, tee={args.tee_device})")
@@ -74,7 +79,7 @@ def main():
         cache = DynamicCache()
         output_ids = tokens = input_ids
         for _ in range(args.max_new_tokens):
-            logits = secure_model(tokens, past_key_values=cache, logits_to_keep=1)
+            logits = secure_model(tokens, past_key_values=cache, logits_to_keep=1, sigma=args.beta_scale)
             tokens = logits[:, -1].argmax(-1, keepdim=True).to(input_ids.device)
             output_ids = torch.cat((output_ids, tokens), dim=1)
             if tokenizer.eos_token_id is not None and (tokens == tokenizer.eos_token_id).all():
